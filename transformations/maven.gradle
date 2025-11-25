@@ -1,0 +1,28 @@
+apply plugin: 'maven-publish'
+
+afterEvaluate {
+    publishing {
+        repositories {
+            maven {
+                allowInsecureProtocol = true
+//            url = uri("../localmaven")
+                url = uri("http://52.74.70.123:7777/repository/maven-releases/")
+//            allowInsecureProtocol = true
+                if (url.toString().startsWith("http")) {
+                    credentials {
+                        username = "admin"
+                        password = "admin123"
+                    }
+                }
+            }
+        }
+        publications {
+            create('release', MavenPublication) {
+                from components.release
+                groupId 'com.glide.transformations'
+                artifactId 'glide-transformations'
+                version "4.2.1"
+            }
+        }
+    }
+}

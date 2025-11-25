@@ -1,0 +1,44 @@
+apply plugin: 'com.android.library'
+
+apply from: 'maven.gradle'
+
+android {
+    namespace 'jp.wasabeef.glide.transformations'
+    compileSdkVersion 33
+
+    defaultConfig {
+        minSdkVersion 25
+        targetSdkVersion 33
+        consumerProguardFiles 'proguard-rules.txt'
+    }
+
+    buildTypes {
+        release{
+            proguardFiles(
+                    getDefaultProguardFile("proguard-android-optimize.txt"),
+                    "proguard-rules.pro"
+            )
+        }
+        preRelease {
+            initWith(buildTypes.release)
+            proguardFiles(
+                    getDefaultProguardFile("proguard-android-optimize.txt"),
+                    "proguard-rules.pro"
+            )
+        }
+    }
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()   // 自动生成 sources.jar
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    implementation "com.github.bumptech.glide:glide:4.16.0"
+    compileOnly "jp.co.cyberagent.android:gpuimage:2.1.0"
+}
