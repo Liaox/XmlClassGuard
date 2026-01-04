@@ -9,8 +9,7 @@ import com.xml.guard.model.andResGuard
 import com.xml.guard.model.resChiper
 import com.xml.guard.tasks.FindConstraintReferencedIdsTask
 import com.xml.guard.tasks.ImageChangeMd5Task
-import com.xml.guard.tasks.MoveDirTask
-import com.xml.guard.tasks.PackageChangeTask
+import com.xml.guard.tasks.RenameSourceFilesWithReferencesTaskNew
 import com.xml.guard.tasks.XmlClassGuardTask
 import com.xml.guard.tasks.XmlClassGuardWithMappingTask
 import com.xml.guard.utils.AgpVersion
@@ -56,7 +55,8 @@ class XmlClassGuardPlugin : Plugin<Project> {
         val xmlMappingTask = createTask("xmlClassWithMapping$variantName", XmlClassGuardWithMappingTask::class, guardExt, variantName)
 //        createTask("packageChange$variantName", PackageChangeTask::class, guardExt, variantName)
 //        createTask("moveDir$variantName", MoveDirTask::class, guardExt, variantName)
-        val renameTask = createTask("renameModels$variantName", RenameSourceFilesWithReferencesTask::class, guardExt, variantName)
+//        val renameTask = createTask("renameModels$variantName", RenameNewTask::class, guardExt, variantName)
+        val renameTask = createTask("renameModels$variantName", RenameSourceFilesWithReferencesTaskNew::class, guardExt, variantName)
         if (guardExt.findAndConstraintReferencedIds) {
             createAndFindConstraintReferencedIdsTask(variantName)
         }

@@ -1,7 +1,7 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 buildscript {
     dependencies {
-        classpath "com.bytedance.android:aabresguard-plugin:0.1.10"
+//        classpath "com.bytedance.android:aabresguard-plugin:0.1.10"
         classpath "com.github.liujingxing:XmlClassGuard:$plugin_version"
         classpath "androidx.navigation:navigation-safe-args-gradle-plugin:2.5.3"
         classpath "com.overseas.reschiper:plugin:0.1.2"

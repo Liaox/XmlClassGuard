@@ -4,7 +4,7 @@ plugins {
     id 'androidx.navigation.safeargs'
     id 'com.hz.model.annotation'
 }
-apply from: 'aabresguard.gradle'
+//apply from: 'aabresguard.gradle'
 apply from: 'resChiper.gradle'
 
 apply from: 'xmlclassguard.gradle'
