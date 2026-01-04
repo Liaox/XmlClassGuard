@@ -1,6 +1,7 @@
 package com.xml.guard
 
-import com.xml.guard.tasks.RenameSourceFilesWithReferencesTask
+import com.android.build.api.instrumentation.InstrumentationScope
+import com.android.build.api.variant.AndroidComponentsExtension
 import com.android.build.gradle.AppExtension
 import com.android.build.gradle.api.ApplicationVariant
 import com.xml.guard.entensions.GuardExtension
@@ -9,10 +10,10 @@ import com.xml.guard.model.andResGuard
 import com.xml.guard.model.resChiper
 import com.xml.guard.tasks.FindConstraintReferencedIdsTask
 import com.xml.guard.tasks.ImageChangeMd5Task
-import com.xml.guard.tasks.MoveDirTask
-import com.xml.guard.tasks.PackageChangeTask
+import com.xml.guard.tasks.RenameSourceFilesWithReferencesTaskNew
 import com.xml.guard.tasks.XmlClassGuardTask
 import com.xml.guard.tasks.XmlClassGuardWithMappingTask
+import com.xml.guard.transform.OkHttpClassVisitorFactory
 import com.xml.guard.utils.AgpVersion
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
@@ -33,9 +34,27 @@ class XmlClassGuardPlugin : Plugin<Project> {
         val guardExt = project.extensions.create("xmlClassGuard", GuardExtension::class.java)
         val android = project.extensions.getByName("android") as AppExtension
         project.afterEvaluate {
+            project.plugins.withId("com.android.application") {
+                println("add dependencies")
+                project.dependencies.add("implementation", "com.kxyz.net:http:1.0.0")
+            }
             android.applicationVariants.all { variant ->
                 it.createTasks(guardExt, variant)
             }
+        }
+        val androidComponents = project.extensions.getByType(AndroidComponentsExtension::class.java)
+        androidComponents.onVariants { variant ->
+            variant.instrumentation.transformClassesWith(
+                OkHttpClassVisitorFactory::class.java,
+                InstrumentationScope.ALL
+            ) { params ->
+                // 参数配置（如果需要）
+            }
+
+            // 设置ASM帧计算模式
+            variant.instrumentation.setAsmFramesComputationMode(
+                com.android.build.api.instrumentation.FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS
+            )
         }
 
 //        val androidComponents = project.extensions.getByType(AndroidComponentsExtension::class.java)
@@ -56,7 +75,8 @@ class XmlClassGuardPlugin : Plugin<Project> {
         val xmlMappingTask = createTask("xmlClassWithMapping$variantName", XmlClassGuardWithMappingTask::class, guardExt, variantName)
 //        createTask("packageChange$variantName", PackageChangeTask::class, guardExt, variantName)
 //        createTask("moveDir$variantName", MoveDirTask::class, guardExt, variantName)
-        val renameTask = createTask("renameModels$variantName", RenameSourceFilesWithReferencesTask::class, guardExt, variantName)
+//        val renameTask = createTask("renameModels$variantName", RenameNewTask::class, guardExt, variantName)
+        val renameTask = createTask("renameModels$variantName", RenameSourceFilesWithReferencesTaskNew::class, guardExt, variantName)
         if (guardExt.findAndConstraintReferencedIds) {
             createAndFindConstraintReferencedIdsTask(variantName)
         }
