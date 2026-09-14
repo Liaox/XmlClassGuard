@@ -1,5 +1,6 @@
 package com.overseas.reschiper.plugin;
 
+import java.io.Serializable;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
@@ -7,7 +8,9 @@ import java.util.Set;
 /**
  * Configuration class for customizing the behavior of the ResChiper tool or plugin.
  */
-public class Extension {
+public class Extension implements Serializable {
+    private static final long serialVersionUID = 1L;
+
     private boolean enableObfuscation = true;
     private String obfuscationMode = "default";
     private boolean enableFileFiltering = false;
@@ -25,6 +28,7 @@ public class Extension {
      *
      * @return {@code true} if obfuscation is enabled; otherwise, {@code false}.
      */
+    @org.gradle.api.tasks.Input
     public boolean getEnableObfuscation() {
         return enableObfuscation;
     }
@@ -43,6 +47,7 @@ public class Extension {
      *
      * @return The resource obfuscation mode as a string.
      */
+    @org.gradle.api.tasks.Input
     public String getObfuscationMode() {
         return obfuscationMode;
     }
@@ -61,6 +66,7 @@ public class Extension {
      *
      * @return {@code true} if file filtering is enabled; otherwise, {@code false}.
      */
+    @org.gradle.api.tasks.Input
     public boolean getEnableFileFiltering() {
         return enableFileFiltering;
     }
@@ -79,6 +85,7 @@ public class Extension {
      *
      * @return {@code true} if string filtering is enabled; otherwise, {@code false}.
      */
+    @org.gradle.api.tasks.Input
     public boolean getEnableFilterStrings() {
         return enableFilterStrings;
     }
@@ -97,6 +104,7 @@ public class Extension {
      *
      * @return {@code true} if duplicated resources should be merged; otherwise, {@code false}.
      */
+    @org.gradle.api.tasks.Input
     public boolean getMergeDuplicateResources() {
         return mergeDuplicateResources;
     }
@@ -115,6 +123,8 @@ public class Extension {
      *
      * @return The path to the mapping file.
      */
+    @org.gradle.api.tasks.InputFile
+    @org.gradle.api.tasks.Optional
     public Path getMappingFile() {
         return mappingFile;
     }
@@ -133,6 +143,7 @@ public class Extension {
      *
      * @return The name of the obfuscated bundle file.
      */
+    @org.gradle.api.tasks.Input
     public String getObfuscatedBundleName() {
         return obfuscatedBundleName;
     }
@@ -151,6 +162,7 @@ public class Extension {
      *
      * @return The path to the unused string file.
      */
+    @org.gradle.api.tasks.Input
     public String getUnusedStringFile() {
         return unusedStringFile;
     }
@@ -169,6 +181,7 @@ public class Extension {
      *
      * @return A set of file filters.
      */
+    @org.gradle.api.tasks.Input
     public Set<String> getFileFilterList() {
         return fileFilterList;
     }
@@ -187,6 +200,7 @@ public class Extension {
      *
      * @return A set of locale identifiers that are whitelisted.
      */
+    @org.gradle.api.tasks.Input
     public Set<String> getLocaleWhiteList() {
         return localeWhiteList;
     }
@@ -205,8 +219,8 @@ public class Extension {
      *
      * @return A set of resource names that are whitelisted.
      */
+    @org.gradle.api.tasks.Input
     public Set<String> getWhiteList() {
-        System.out.println("WhiteList:"+whiteList);
         return whiteList;
     }
 
@@ -240,3 +254,4 @@ public class Extension {
                 "\twhiteList=" + whiteList + "\n";
     }
 }
+

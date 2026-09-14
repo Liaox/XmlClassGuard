@@ -198,7 +198,14 @@ public class BundleFileFilter {
      */
     private @Nullable String getMatchedFilterRule(ZipPath zipPath) {
         for (String rule : filterRules) {
-            Pattern filterPattern = Pattern.compile(Utils.convertToPatternString(rule));
+            String patternStr;
+            if (rule.startsWith("regex:")) {
+                patternStr = rule.substring("regex:".length());
+            } else {
+                // 原有逻辑：处理简单的通配符（如 META-INF/*）
+                patternStr = Utils.convertToPatternString(rule);
+            }
+            Pattern filterPattern = Pattern.compile(patternStr);
             if (filterPattern.matcher(zipPath.toString()).matches())
                 return rule;
         }

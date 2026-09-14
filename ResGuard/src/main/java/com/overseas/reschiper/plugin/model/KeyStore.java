@@ -1,11 +1,14 @@
 package com.overseas.reschiper.plugin.model;
 
 import java.io.File;
+import java.io.Serializable;
 
 /**
  * Represents a keystore containing a cryptographic key pair for signing purposes.
  */
-public class KeyStore {
+public class KeyStore implements Serializable {
+    private static final long serialVersionUID = 1L;
+
     public File storeFile;
     public String storePassword;
     public String keyAlias;
