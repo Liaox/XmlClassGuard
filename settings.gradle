@@ -26,7 +26,7 @@ dependencyResolutionManagement {
         maven { url 'https://raw.githubusercontent.com/martinloren/AabResGuard/mvn-repo' }
         maven {
             allowInsecureProtocol true
-            url 'http://52.74.70.123:7777/repository/maven-releases'
+            url 'http://52.74.70.123:7777/repository/maven-public'
         }
         jcenter()   //AndResGuard在jcenter上
         maven {

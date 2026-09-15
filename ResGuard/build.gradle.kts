@@ -71,7 +71,7 @@ publishing {
     publications {
         create<MavenPublication>("mavenJava") {
             groupId = "com.overseas.reschiper"
-            version = "0.1.5"
+            version = "0.1.5-1"
             artifactId = "plugin"
             from(components["java"])
         }

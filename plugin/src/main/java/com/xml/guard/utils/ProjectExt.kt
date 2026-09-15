@@ -1,18 +1,28 @@
 package com.xml.guard.utils
 
-import com.android.build.gradle.BaseExtension
 import com.xml.guard.model.ClassInfo
 import groovy.util.Node
 import groovy.util.NodeList
 import groovy.xml.XmlParser
 import org.gradle.api.Project
-import org.gradle.api.internal.artifacts.dependencies.DefaultProjectDependency
+import org.gradle.api.artifacts.ProjectDependency
 import java.io.File
 
 /**
  * User: ljx
  * Date: 2022/3/6
  * Time: 22:54
+ *
+ * AGP 9 兼容改造：
+ * 1. 移除 [com.android.build.gradle.BaseExtension] 等旧 API
+ *    （AGP 9 的 android.newDsl=true 默认下已不存在）。
+ *    sourceSets 目录读取改为约定路径（src/<sourceSet>/{java,kotlin,aidl,res}、
+ *    src/main/AndroidManifest.xml），与 AGP 版本无关。
+ *    注意：不再支持用户通过 DSL 配置的自定义 srcDirs。
+ * 2. namespace 读取改为反射调用 android 扩展的 getNamespace()（AGP 7.4+ 的新旧实现均有该方法），
+ *    失败时回退解析 manifest 的 package 属性。
+ * 3. Gradle 9 移除了 ProjectDependency.getDependencyProject()，改用
+ *    getPath() + Project.findProject() 定位依赖工程（Gradle 8/9 通用）。
  */
 
 val whiteList = arrayListOf(
@@ -29,9 +39,14 @@ val whiteList = arrayListOf(
 )
 
 fun Project.findPackage(): String {
-    if (AgpVersion.versionCompare("4.2.0") >= 0) {
-        val namespace = (extensions.getByName("android") as BaseExtension).namespace
-        if (namespace != null) {
+    val androidExtension = extensions.findByName("android")
+    if (androidExtension != null) {
+        // AGP 7.4+ 的 android 扩展（新旧实现）均有 getNamespace()
+        val namespace = runCatching {
+            androidExtension.javaClass.getMethod("getNamespace")
+                .invoke(androidExtension) as? String
+        }.getOrNull()
+        if (!namespace.isNullOrBlank()) {
             return namespace
         }
     }
@@ -41,17 +56,14 @@ fun Project.findPackage(): String {
 
 //返回java/kotlin代码目录,可能有多个
 fun Project.javaDirs(variantName: String): List<File> {
-    val sourceSet = (extensions.getByName("android") as BaseExtension).sourceSets
-    val nameSet = mutableSetOf<String>()
-    nameSet.add("main")
-    if (isAndroidProject()) {
-        nameSet.addAll(variantName.splitWords())
-    }
+    val nameSet = sourceSetNameSet(variantName)
     val javaDirs = mutableListOf<File>()
-    sourceSet.names.forEach { name ->
-        if (nameSet.contains(name)) {
-            sourceSet.getByName(name).java.srcDirs.mapNotNullTo(javaDirs) {
-                if (it.exists()) it else null
+    nameSet.forEach { name ->
+        // AGP 语义：java sourceSet 同时包含 java 与 kotlin 目录
+        listOf("java", "kotlin").forEach { lang ->
+            val dir = file("src/$name/$lang")
+            if (dir.exists()) {
+                javaDirs.add(dir)
             }
         }
     }
@@ -59,21 +71,15 @@ fun Project.javaDirs(variantName: String): List<File> {
 }
 
 fun Project.aidlDirs(variantName: String): List<File> {
-    val sourceSet = (extensions.getByName("android") as BaseExtension).sourceSets
-    val nameSet = mutableSetOf<String>()
-    nameSet.add("main")
-    if (isAndroidProject()) {
-        nameSet.addAll(variantName.splitWords())
-    }
-    val javaDirs = mutableListOf<File>()
-    sourceSet.names.forEach { name ->
-        if (nameSet.contains(name)) {
-            sourceSet.getByName(name).aidl.srcDirs.mapNotNullTo(javaDirs) {
-                if (it.exists()) it else null
-            }
+    val nameSet = sourceSetNameSet(variantName)
+    val aidlDirs = mutableListOf<File>()
+    nameSet.forEach { name ->
+        val dir = file("src/$name/aidl")
+        if (dir.exists()) {
+            aidlDirs.add(dir)
         }
     }
-    return javaDirs
+    return aidlDirs
 }
 
 fun Project.findLayoutDirs(variantName: String) = findXmlDirs(variantName, "layout")
@@ -88,27 +94,27 @@ fun Project.findXmlDirs(variantName: String, vararg dirName: String): ArrayList<
 
 //返回res目录,可能有多个
 fun Project.resDirs(variantName: String): List<File> {
-    val sourceSet = (extensions.getByName("android") as BaseExtension).sourceSets
-    val nameSet = mutableSetOf<String>()
-    nameSet.add("main")
-    if (isAndroidProject()) {
-        nameSet.addAll(variantName.splitWords())
-    }
+    val nameSet = sourceSetNameSet(variantName)
     val resDirs = mutableListOf<File>()
-    sourceSet.names.forEach { name ->
-        if (nameSet.contains(name)) {
-            sourceSet.getByName(name).res.srcDirs.mapNotNullTo(resDirs) {
-                if (it.exists()) it else null
-            }
+    nameSet.forEach { name ->
+        val dir = file("src/$name/res")
+        if (dir.exists()) {
+            resDirs.add(dir)
         }
     }
     return resDirs
 }
 
 //返回manifest文件目录,有且仅有一个
-fun Project.manifestFile(): File {
-    val sourceSet = (extensions.getByName("android") as BaseExtension).sourceSets
-    return sourceSet.getByName("main").manifest.srcFile
+fun Project.manifestFile(): File = file("src/main/AndroidManifest.xml")
+
+private fun Project.sourceSetNameSet(variantName: String): MutableSet<String> {
+    val nameSet = mutableSetOf<String>()
+    nameSet.add("main")
+    if (isAndroidProject()) {
+        nameSet.addAll(variantName.splitWords())
+    }
+    return nameSet
 }
 
 
@@ -118,15 +124,37 @@ fun Project.findDependencyAndroidProject(
     names: List<String> = mutableListOf("api", "implementation")
 ) {
     names.forEach { name ->
-        val dependencyProjects = configurations.getByName(name).dependencies
-            .filterIsInstance<DefaultProjectDependency>()
-            .filter { it.dependencyProject.isAndroidProject() }
-            .map { it.dependencyProject }
-        projects.addAll(dependencyProjects)
-        dependencyProjects.forEach {
-            it.findDependencyAndroidProject(projects, mutableListOf("api"))
-        }
+        val configuration = configurations.findByName(name) ?: return@forEach
+        configuration.dependencies
+            .withType(ProjectDependency::class.java)
+            .forEach { dependency ->
+                val dependencyProject = resolveDependencyProject(dependency) ?: return@forEach
+                if (dependencyProject.isAndroidProject()) {
+                    projects.add(dependencyProject)
+                    dependencyProject.findDependencyAndroidProject(projects, mutableListOf("api"))
+                }
+            }
     }
+}
+
+/**
+ * 解析项目依赖对应的 [Project]：
+ * - Gradle 8.x：[ProjectDependency.getDependencyProject]（Gradle 9 已移除，
+ *   直接调用会抛 [NoSuchMethodError]，由 runCatching 兜住）；
+ * - Gradle 9.x：[ProjectDependency.getPath]（Gradle 8.11 起提供）+ [Project.findProject] 定位。
+ * 两条链覆盖 Gradle 8/9 全部宿主。
+ */
+private fun Project.resolveDependencyProject(dependency: ProjectDependency): Project? {
+    val direct = runCatching {
+        dependency.dependencyProject
+    }.getOrNull()
+    if (direct != null) {
+        return direct
+    }
+    val projectPath = runCatching {
+        dependency.javaClass.getMethod("getPath").invoke(dependency) as? String
+    }.getOrNull() ?: return null
+    return findProject(projectPath)
 }
 
 fun Project.isAndroidProject() =

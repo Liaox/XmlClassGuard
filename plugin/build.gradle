@@ -24,7 +24,8 @@ task copyJavaTemplates(type: Copy) {
 }
 
 dependencies {
-    compileOnly files('lib/plugin-0.1.0-rc4.jar')
+    // ResGuard 插件的 Extension 类型（resChiper 白名单联动用），改用 maven 坐标对齐 0.1.5
+    compileOnly 'com.overseas.reschiper:plugin:0.1.5'
     compileOnly gradleApi()
     api 'org.codehaus.groovy:groovy-xml:3.0.13'
     implementation 'org.ow2.asm:asm:9.3'
