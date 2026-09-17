@@ -42,10 +42,33 @@ public class AGP {
         }
     }
 
+    /**
+     * 宿主 AGP 版本是否不低于 {@code major.minor}。
+     */
+    public static boolean isAtLeast(int major, int minor) {
+        String version = getAgpVersion();
+        int currentMajor = parseMajor(version);
+        if (currentMajor != major) {
+            return currentMajor > major;
+        }
+        return parseMinor(version) >= minor;
+    }
+
     private static int parseMajor(@NotNull String version) {
-        String head = version.split("[.\\-]", 2)[0];
+        return parsePart(version, 0);
+    }
+
+    private static int parseMinor(@NotNull String version) {
+        return parsePart(version, 1);
+    }
+
+    private static int parsePart(@NotNull String version, int index) {
+        String[] parts = version.split("[.\\-]");
+        if (index >= parts.length) {
+            return -1;
+        }
         try {
-            return Integer.parseInt(head);
+            return Integer.parseInt(parts[index]);
         } catch (NumberFormatException e) {
             return -1;
         }

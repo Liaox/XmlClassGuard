@@ -10,8 +10,9 @@ java {
     }
 }
 
-// 编译基线：AGP 8.0（新 Variant API 的公开接口自 7.x 起稳定，8.x/9.x 宿主均可运行）
-val agpVersion = "8.0.2"
+// 编译基线：AGP 8.6（AndroidSourceDirectorySet.getDirectories() 自 8.6 起提供；
+// 运行时 8.0~8.5 宿主不会调用该接口，见 AGP.isAtLeast 分支）
+val agpVersion = "8.6.1"
 
 val sourcesJar by tasks.registering(Jar::class) {
     from(sourceSets["main"].allJava)
@@ -31,7 +32,7 @@ dependencies {
     // 插件不携带这些依赖，运行时由宿主工程（Gradle + 宿主 AGP 8.x / 9.x）提供
     compileOnly(gradleApi())
     compileOnly("com.android.tools.build:gradle:$agpVersion")
-    compileOnly("com.android.tools.build:aapt2-proto:$agpVersion-9289358")
+    compileOnly("com.android.tools.build:aapt2-proto:$agpVersion-11315950")
     // com.android.Version 常量类所在（AGP 的传递依赖，compileOnly 不会传递，需显式声明）
     compileOnly("com.android.tools:common:30.0.2")
 
@@ -71,7 +72,7 @@ publishing {
     publications {
         create<MavenPublication>("mavenJava") {
             groupId = "com.overseas.reschiper"
-            version = "0.1.5-1"
+            version = "0.1.5-2"
             artifactId = "plugin"
             from(components["java"])
         }

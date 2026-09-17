@@ -1,6 +1,8 @@
 package com.overseas.reschiper.plugin;
 
 import com.android.build.api.artifact.SingleArtifact;
+import com.android.build.api.dsl.AndroidSourceSet;
+import com.android.build.api.dsl.CommonExtension;
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension;
 import com.android.build.api.variant.ApplicationVariant;
 import com.overseas.reschiper.plugin.internal.AGP;
@@ -87,7 +89,9 @@ public class ResChiperPlugin implements Plugin<Project> {
                     task.getResChiperExtension().set(extension);
                     task.getReferencedIdsFile().set(
                             findIdsTask.flatMap(RCFindConstraintReferencedIdsTask::getIdsOutput));
-                    task.getSigning().set(SigningConfig.resolve(project, variant.getBuildType()));
+                    SigningConfig.Result signing = SigningConfig.resolve(project, variant);
+                    task.getSigning().set(signing.keyStore);
+                    task.getSigningProblem().set(signing.problem);
                 });
 
         // 3. 接入 bundle 任务链：bundle<Variant> 先跑资源混淆（惰性挂接，任务不存在时不生效）
@@ -113,10 +117,8 @@ public class ResChiperPlugin implements Plugin<Project> {
      * 在所有工程配置完成后，收集各 Android 工程（含 app 自身）中与 variant 相关的 layout 目录
      * （配置期收集，Configuration Cache 兼容）。
      *
-     * <p>res 目录使用 {@code src/<sourceSet>/res} 的标准约定路径：新 DSL 的
-     * {@code AndroidSourceDirectorySet} 不提供读取接口，旧 {@code BaseExtension} 已移除，
-     * 而 {@code variant.sources.res.all} 的返回类型在 AGP 8.x 与 9.x 之间存在签名漂移，
-     * 不适合作为跨版本编译基线。使用自定义 srcDir 的极少数场景请改用 DSL 白名单。
+     * <p>res 目录读取公开 DSL {@code android.sourceSets.<name>.res.directories}（AGP 8.6+），
+     * 包含 DSL 中通过 {@code res.srcDirs(...)} 追加的自定义目录。
      */
     private void collectLayoutDirs(@NotNull Project project,
                                    @NotNull String variantName,
@@ -157,22 +159,42 @@ public class ResChiperPlugin implements Plugin<Project> {
     }
 
     /**
-     * 其它 Android 子工程的 res 目录：使用 {@code src/<sourceSet>/res} 标准约定路径
-     * （与旧实现读取 DSL 默认 srcDirs 的效果一致）。
+     * Android 工程中与 variant 相关的各 sourceSet 的 res 目录（已去重、仅保留存在的目录）。
+     *
+     * <p>AGP 8.6+ 读取公开 DSL {@code AndroidSourceDirectorySet#getDirectories()}（相对工程目录的路径，
+     * 可能重复）；AGP 8.6 以下无该接口，回退 {@code src/<sourceSet>/res} 约定路径。
      */
     private static @NotNull List<File> resDirs(@NotNull Project project, @NotNull String variantName) {
         Set<String> wanted = new LinkedHashSet<>();
         wanted.add("main");
         wanted.addAll(splitWords(variantName));
+        // 完整 variant 名对应的 sourceSet，如 buildType 为 preRelease 时的 src/preRelease
+        wanted.add(variantName);
 
-        List<File> resDirs = new ArrayList<>();
+        CommonExtension<?, ?, ?, ?, ?, ?> android = project.getExtensions().findByType(CommonExtension.class);
+        boolean canReadDsl = android != null && AGP.isAtLeast(8, 6);
+
+        Set<File> resDirs = new LinkedHashSet<>();
         for (String name : wanted) {
-            File resDir = new File(project.getProjectDir(), "src/" + name + "/res");
-            if (resDir.isDirectory()) {
-                resDirs.add(resDir);
+            if (canReadDsl) {
+                AndroidSourceSet sourceSet = android.getSourceSets().findByName(name);
+                if (sourceSet == null) {
+                    continue;
+                }
+                for (String dir : sourceSet.getRes().getDirectories()) {
+                    resDirs.add(project.file(dir));
+                }
+            } else {
+                resDirs.add(new File(project.getProjectDir(), "src/" + name + "/res"));
             }
         }
-        return resDirs;
+        List<File> existing = new ArrayList<>();
+        for (File dir : resDirs) {
+            if (dir.isDirectory()) {
+                existing.add(dir);
+            }
+        }
+        return existing;
     }
 
     /**

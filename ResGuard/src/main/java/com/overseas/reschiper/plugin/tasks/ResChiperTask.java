@@ -9,11 +9,13 @@ import com.overseas.reschiper.plugin.command.model.StringFilterCommand;
 import com.overseas.reschiper.plugin.model.KeyStore;
 
 import org.gradle.api.DefaultTask;
+import org.gradle.api.GradleException;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
+import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.Nested;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputFile;
@@ -72,10 +74,14 @@ public abstract class ResChiperTask extends DefaultTask {
     @PathSensitive(PathSensitivity.NONE)
     public abstract RegularFileProperty getReferencedIdsFile();
 
-    /** 解析出的签名配置（来自 AGP DSL 或 debug keystore 兜底），未配置签名时为空。 */
+    /** 解析出的签名配置（来自注入参数或 AGP DSL），解析失败时为空，原因见 {@link #getSigningProblem()}。 */
     @Optional
     @Nested
     public abstract Property<KeyStore> getSigning();
+
+    /** 签名解析失败的原因；非空时任务执行即报错。 */
+    @Internal
+    public abstract Property<String> getSigningProblem();
 
     /**
      * Executes the ResChiperTask.
@@ -87,7 +93,7 @@ public abstract class ResChiperTask extends DefaultTask {
 
         Path bundlePath = getBundlePath().get().getAsFile().toPath();
         Path obfuscatedBundlePath = getObfuscatedBundlePath().get().getAsFile().toPath();
-        KeyStore keyStore = getSigning().getOrNull();
+        KeyStore keyStore = requireSigning();
 
         printSignConfiguration(keyStore);
         printOutputFileLocation(obfuscatedBundlePath);
@@ -131,6 +137,23 @@ public abstract class ResChiperTask extends DefaultTask {
         command.execute(Command.TYPE.OBFUSCATE_BUNDLE);
 
         aabToApk(keyStore, obfuscatedBundlePath.toFile().getParentFile());
+    }
+
+    /**
+     * 校验签名配置：未指定签名、字段不完整或 keystore 文件不存在时直接失败，
+     * 不回退 debug keystore，避免产出签名与预期不一致的包。
+     */
+    private @NotNull KeyStore requireSigning() {
+        String prefix = "ResChiper [" + getVariantName().get() + "] 签名校验失败，已终止资源混淆：";
+        String problem = getSigningProblem().getOrNull();
+        KeyStore keyStore = getSigning().getOrNull();
+        if (problem != null || keyStore == null) {
+            throw new GradleException(prefix + (problem != null ? problem : "未指定签名"));
+        }
+        if (!keyStore.storeFile.isFile()) {
+            throw new GradleException(prefix + "keystore 文件不存在：" + keyStore.storeFile.getAbsolutePath());
+        }
+        return keyStore;
     }
 
     /**

@@ -123,7 +123,9 @@ public class Extension implements Serializable {
      *
      * @return The path to the mapping file.
      */
-    @org.gradle.api.tasks.InputFile
+    // 增量混淆首次构建时 mapping 文件可能尚不存在（混淆器会忽略不存在的文件），
+    // 使用 @InputFiles 允许文件缺失，避免 @InputFile 的存在性校验直接让任务失败
+    @org.gradle.api.tasks.InputFiles
     @org.gradle.api.tasks.Optional
     public Path getMappingFile() {
         return mappingFile;
@@ -144,6 +146,7 @@ public class Extension implements Serializable {
      * @return The name of the obfuscated bundle file.
      */
     @org.gradle.api.tasks.Input
+    @org.gradle.api.tasks.Optional
     public String getObfuscatedBundleName() {
         return obfuscatedBundleName;
     }

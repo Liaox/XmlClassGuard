@@ -1,5 +1,8 @@
 package com.xml.guard.utils
 
+import com.android.build.api.dsl.AndroidSourceDirectorySet
+import com.android.build.api.dsl.AndroidSourceSet
+import com.android.build.api.dsl.CommonExtension
 import com.xml.guard.model.ClassInfo
 import groovy.util.Node
 import groovy.util.NodeList
@@ -16,11 +19,11 @@ import java.io.File
  * AGP 9 兼容改造：
  * 1. 移除 [com.android.build.gradle.BaseExtension] 等旧 API
  *    （AGP 9 的 android.newDsl=true 默认下已不存在）。
- *    sourceSets 目录读取改为约定路径（src/<sourceSet>/{java,kotlin,aidl,res}、
- *    src/main/AndroidManifest.xml），与 AGP 版本无关。
- *    注意：不再支持用户通过 DSL 配置的自定义 srcDirs。
- * 2. namespace 读取改为反射调用 android 扩展的 getNamespace()（AGP 7.4+ 的新旧实现均有该方法），
- *    失败时回退解析 manifest 的 package 属性。
+ *    sourceSets 目录改为读取公开 DSL [CommonExtension.getSourceSets] 的
+ *    [AndroidSourceDirectorySet.getDirectories]（AGP 8.6+），可读到 DSL 中自定义的 srcDirs；
+ *    AGP < 8.6 无该接口，回退约定路径 src/<sourceSet>/{java,kotlin,aidl,res}。
+ *    manifest 在公开 DSL 中无读取接口，固定为 src/main/AndroidManifest.xml。
+ * 2. namespace 读取改为 [CommonExtension.getNamespace]，为空时回退解析 manifest 的 package 属性。
  * 3. Gradle 9 移除了 ProjectDependency.getDependencyProject()，改用
  *    getPath() + Project.findProject() 定位依赖工程（Gradle 8/9 通用）。
  */
@@ -39,48 +42,20 @@ val whiteList = arrayListOf(
 )
 
 fun Project.findPackage(): String {
-    val androidExtension = extensions.findByName("android")
-    if (androidExtension != null) {
-        // AGP 7.4+ 的 android 扩展（新旧实现）均有 getNamespace()
-        val namespace = runCatching {
-            androidExtension.javaClass.getMethod("getNamespace")
-                .invoke(androidExtension) as? String
-        }.getOrNull()
-        if (!namespace.isNullOrBlank()) {
-            return namespace
-        }
+    val namespace = extensions.findByType(CommonExtension::class.java)?.namespace
+    if (!namespace.isNullOrBlank()) {
+        return namespace
     }
     val rootNode = XmlParser(false, false).parse(manifestFile())
     return rootNode.attribute("package").toString()
 }
 
 //返回java/kotlin代码目录,可能有多个
-fun Project.javaDirs(variantName: String): List<File> {
-    val nameSet = sourceSetNameSet(variantName)
-    val javaDirs = mutableListOf<File>()
-    nameSet.forEach { name ->
-        // AGP 语义：java sourceSet 同时包含 java 与 kotlin 目录
-        listOf("java", "kotlin").forEach { lang ->
-            val dir = file("src/$name/$lang")
-            if (dir.exists()) {
-                javaDirs.add(dir)
-            }
-        }
-    }
-    return javaDirs
-}
+fun Project.javaDirs(variantName: String): List<File> =
+    sourceDirs(variantName, listOf("java", "kotlin")) { listOf(it.java, it.kotlin) }
 
-fun Project.aidlDirs(variantName: String): List<File> {
-    val nameSet = sourceSetNameSet(variantName)
-    val aidlDirs = mutableListOf<File>()
-    nameSet.forEach { name ->
-        val dir = file("src/$name/aidl")
-        if (dir.exists()) {
-            aidlDirs.add(dir)
-        }
-    }
-    return aidlDirs
-}
+fun Project.aidlDirs(variantName: String): List<File> =
+    sourceDirs(variantName, listOf("aidl")) { listOf(it.aidl) }
 
 fun Project.findLayoutDirs(variantName: String) = findXmlDirs(variantName, "layout")
 fun Project.findXmlDirs(variantName: String, vararg dirName: String): ArrayList<File> {
@@ -93,26 +68,44 @@ fun Project.findXmlDirs(variantName: String, vararg dirName: String): ArrayList<
 }
 
 //返回res目录,可能有多个
-fun Project.resDirs(variantName: String): List<File> {
-    val nameSet = sourceSetNameSet(variantName)
-    val resDirs = mutableListOf<File>()
-    nameSet.forEach { name ->
-        val dir = file("src/$name/res")
-        if (dir.exists()) {
-            resDirs.add(dir)
-        }
-    }
-    return resDirs
-}
+fun Project.resDirs(variantName: String): List<File> =
+    sourceDirs(variantName, listOf("res")) { listOf(it.res) }
 
 //返回manifest文件目录,有且仅有一个
 fun Project.manifestFile(): File = file("src/main/AndroidManifest.xml")
+
+/**
+ * 返回与 variant 相关的各 sourceSet 下已存在的源码目录（去重）。
+ *
+ * @param fallbackDirNames AGP < 8.6 时使用的约定目录名，即 src/<sourceSet>/<dirName>
+ * @param selector         从 sourceSet 中选出目标目录集合，如 res、java + kotlin
+ */
+private fun Project.sourceDirs(
+    variantName: String,
+    fallbackDirNames: List<String>,
+    selector: (AndroidSourceSet) -> List<AndroidSourceDirectorySet>,
+): List<File> {
+    val android = extensions.findByType(CommonExtension::class.java)
+    // AndroidSourceDirectorySet.getDirectories() 自 AGP 8.6 起提供
+    val canReadDsl = android != null && AgpVersion.versionCompare("8.6.0") >= 0
+    return sourceSetNameSet(variantName).flatMap { name ->
+        if (canReadDsl) {
+            val sourceSet = android!!.sourceSets.findByName(name) ?: return@flatMap emptyList()
+            // directories 为相对工程目录的路径字符串，可能重复（如 java 与 kotlin 均含 src/main/java）
+            selector(sourceSet).flatMap { it.directories }.map { file(it) }
+        } else {
+            fallbackDirNames.map { file("src/$name/$it") }
+        }
+    }.distinct().filter { it.exists() }
+}
 
 private fun Project.sourceSetNameSet(variantName: String): MutableSet<String> {
     val nameSet = mutableSetOf<String>()
     nameSet.add("main")
     if (isAndroidProject()) {
         nameSet.addAll(variantName.splitWords())
+        // 完整 variant 名对应的 sourceSet，如 buildType 为 preRelease 时的 src/preRelease
+        nameSet.add(variantName.replaceFirstChar { it.lowercase() })
     }
     return nameSet
 }

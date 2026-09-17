@@ -2,9 +2,10 @@
 buildscript {
     dependencies {
 //        classpath "com.bytedance.android:aabresguard-plugin:0.1.10"
-        classpath "com.github.liujingxing:XmlClassGuard:$plugin_version"
+        // 验证期临时切回 $plugin_version（1.2.8，mavenLocal）；正式发布私服后可长期使用
+        classpath "com.github.liujingxing:XmlClassGuard:1.2.8"
         classpath "androidx.navigation:navigation-safe-args-gradle-plugin:2.5.3"
-        classpath "com.overseas.reschiper:plugin:0.1.4"
+        classpath "com.overseas.reschiper:plugin:0.1.5"
         classpath "com.hz.model.annotation:plugin:1.0.4"
 //        classpath 'com.pf.fakedex:fakedex-plugin:1.0.1'
     }

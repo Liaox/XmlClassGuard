@@ -1,98 +1,140 @@
 package com.overseas.reschiper.plugin.internal;
 
-import com.overseas.reschiper.plugin.android.AndroidDebugKeyStoreHelper;
-import com.overseas.reschiper.plugin.android.JarSigner;
+import com.android.build.api.dsl.ApkSigningConfig;
+import com.android.build.api.dsl.ApplicationExtension;
+import com.android.build.api.dsl.ApplicationVariantDimension;
+import com.android.build.api.variant.ApplicationVariant;
 import com.overseas.reschiper.plugin.model.KeyStore;
+import kotlin.Pair;
 import org.gradle.api.Project;
-import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
-import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 从 AGP 的公开 DSL 解析 variant 的签名配置。
  *
  * <p>旧实现依赖 {@code ApplicationVariant.getSigningConfig()}（旧 Variant API，AGP 9 已移除）。
  * 新 Variant API 的 {@code variant.signingConfig} 只暴露配置入口（enableV1Signing 等），
- * 不提供 keystore 信息的读取，因此改走 DSL 的 buildTypes。
+ * 不提供 keystore 信息的读取，因此改走 DSL。{@link ApplicationVariantDimension#getSigningConfig()}
+ * 在 AGP 8.0 ~ 9.x 的公开 DSL 中签名一致，可直接调用。
  *
- * <p><b>AGP 8 与 9 的接口差异</b>：AGP 8 的 {@code dsl.BuildType.getSigningConfig()} 返回
- * {@code dsl.SigningConfig}；AGP 9 从 DSL 接口中移除了该属性，仅在内部 {@code BuildType}
- * 实现上保留 {@code getSigningConfig()}，且返回类型细化为 {@code dsl.ApkSigningConfig}
- * （其仍继承 {@code dsl.SigningConfig}）。JVM 方法解析要求描述符（含返回类型）完全匹配，
- * 直接调用会在 AGP 9 上抛 {@link NoSuchMethodError}，因此这里使用反射按方法名读取，
- * 返回值统一按 {@code dsl.SigningConfig} 处理。反射不可用时（未来版本再次变化）安全降级。
+ * <p>取值优先级与 AGP 自身的签名解析一致：
+ * <ol>
+ *     <li>Android Studio「Generate Signed Bundle」或命令行注入的 {@code -Pandroid.injected.signing.*}；</li>
+ *     <li>buildType 的 signingConfig；</li>
+ *     <li>productFlavor 的 signingConfig（按 variant 的 flavor 优先级顺序）；</li>
+ *     <li>defaultConfig 的 signingConfig。</li>
+ * </ol>
+ *
+ * <p>解析不到签名或签名字段不完整时<b>不做任何兜底</b>（不再回退 debug keystore），
+ * 由 {@code ResChiperTask} 在执行时直接报错，避免产出与预期签名不一致的包。
  */
 public final class SigningConfig {
+
+    private static final String INJECTED_STORE_FILE = "android.injected.signing.store.file";
+    private static final String INJECTED_STORE_PASSWORD = "android.injected.signing.store.password";
+    private static final String INJECTED_KEY_ALIAS = "android.injected.signing.key.alias";
+    private static final String INJECTED_KEY_PASSWORD = "android.injected.signing.key.password";
 
     private SigningConfig() {
     }
 
-    /**
-     * 在配置期（onVariants 回调内）解析指定构建类型的签名信息。
-     *
-     * @param project       宿主工程
-     * @param buildTypeName variant 的 buildType 名称（{@code variant.getBuildType()}），可为 null
-     * @return 解析出的签名信息；无法解析（未配置签名且无 debug 兜底）时返回 null
-     */
-    @Contract("_, null -> null")
-    public static @Nullable KeyStore resolve(@NotNull Project project, @Nullable String buildTypeName) {
-        if (buildTypeName == null) {
-            return null;
-        }
-        com.android.build.api.dsl.ApplicationExtension android =
-                project.getExtensions().findByType(com.android.build.api.dsl.ApplicationExtension.class);
-        if (android == null) {
-            return null;
-        }
-        com.android.build.api.dsl.ApplicationBuildType buildType = android.getBuildTypes().findByName(buildTypeName);
-        if (buildType == null) {
-            return null;
+    /** 签名解析结果：{@link #keyStore} 与 {@link #problem} 有且仅有一个非空。 */
+    public static final class Result {
+        public final @Nullable KeyStore keyStore;
+        public final @Nullable String problem;
+
+        private Result(@Nullable KeyStore keyStore, @Nullable String problem) {
+            this.keyStore = keyStore;
+            this.problem = problem;
         }
 
-        com.android.build.api.dsl.SigningConfig signing = readSigningConfig(buildType);
-        if (signing != null) {
-            File storeFile = signing.getStoreFile();
-            String storePassword = signing.getStorePassword();
-            String keyAlias = signing.getKeyAlias();
-            String keyPassword = signing.getKeyPassword();
-            if (storeFile != null && storeFile.exists()
-                    && storePassword != null && keyAlias != null && keyPassword != null) {
-                return new KeyStore(storeFile, storePassword, keyAlias, keyPassword);
-            }
-            // DSL 上配了 signingConfig 但 keystore 尚未生成/字段不全时，继续走 debug 兜底
+        static @NotNull Result of(@NotNull KeyStore keyStore) {
+            return new Result(keyStore, null);
         }
 
-        // debug keystore 兜底：AGP 在 DSL 层面可能尚未生成默认 debug.keystore
-        JarSigner.Signature debug = AndroidDebugKeyStoreHelper.debugSigningConfig();
-        if (debug != null) {
-            return new KeyStore(
-                    debug.storeFile.toFile(),
-                    debug.storePassword,
-                    debug.keyAlias,
-                    debug.keyPassword
-            );
+        static @NotNull Result error(@NotNull String problem) {
+            return new Result(null, problem);
         }
-        return null;
     }
 
     /**
-     * 反射读取 buildType 上的 signingConfig，兼容 AGP 8（dsl 接口方法）与
-     * AGP 9（内部实现方法，返回类型为 dsl.ApkSigningConfig）。
+     * 在配置期（onVariants 回调内）解析 variant 的签名信息。
+     * keystore 文件是否存在留到任务执行时校验（debug keystore 等可能在构建过程中才生成）。
      */
-    private static @Nullable com.android.build.api.dsl.SigningConfig readSigningConfig(
-            @NotNull com.android.build.api.dsl.ApplicationBuildType buildType) {
-        try {
-            Method getter = buildType.getClass().getMethod("getSigningConfig");
-            Object value = getter.invoke(buildType);
-            if (value instanceof com.android.build.api.dsl.SigningConfig) {
-                return (com.android.build.api.dsl.SigningConfig) value;
-            }
-        } catch (ReflectiveOperationException | SecurityException ignored) {
-            // 接口再次变化时静默降级，走 debug 兜底
+    public static @NotNull Result resolve(@NotNull Project project, @NotNull ApplicationVariant variant) {
+        Result injected = resolveInjected(project);
+        if (injected != null) {
+            return injected;
         }
-        return null;
+
+        ApplicationExtension android = project.getExtensions().findByType(ApplicationExtension.class);
+        if (android == null) {
+            return Result.error("未找到 com.android.application 的 android 扩展");
+        }
+
+        String buildTypeName = variant.getBuildType();
+        if (buildTypeName != null) {
+            ApplicationVariantDimension buildType = android.getBuildTypes().findByName(buildTypeName);
+            if (buildType != null && buildType.getSigningConfig() != null) {
+                return fromDsl("buildTypes." + buildTypeName, buildType.getSigningConfig());
+            }
+        }
+
+        for (Pair<String, String> flavor : variant.getProductFlavors()) {
+            String flavorName = flavor.getSecond();
+            ApplicationVariantDimension productFlavor = android.getProductFlavors().findByName(flavorName);
+            if (productFlavor != null && productFlavor.getSigningConfig() != null) {
+                return fromDsl("productFlavors." + flavorName, productFlavor.getSigningConfig());
+            }
+        }
+
+        ApplicationVariantDimension defaultConfig = android.getDefaultConfig();
+        if (defaultConfig.getSigningConfig() != null) {
+            return fromDsl("defaultConfig", defaultConfig.getSigningConfig());
+        }
+
+        return Result.error("未指定签名：buildTypes." + buildTypeName
+                + "、productFlavors、defaultConfig 均未配置 signingConfig，"
+                + "也没有通过 -P" + INJECTED_STORE_FILE + " 等参数注入签名");
+    }
+
+    /** 读取 AS 向导 / 命令行注入的签名；未注入时返回 null。 */
+    private static @Nullable Result resolveInjected(@NotNull Project project) {
+        String storeFile = project.getProviders().gradleProperty(INJECTED_STORE_FILE).getOrNull();
+        if (storeFile == null) {
+            return null;
+        }
+        String storePassword = project.getProviders().gradleProperty(INJECTED_STORE_PASSWORD).getOrNull();
+        String keyAlias = project.getProviders().gradleProperty(INJECTED_KEY_ALIAS).getOrNull();
+        String keyPassword = project.getProviders().gradleProperty(INJECTED_KEY_PASSWORD).getOrNull();
+        return build("注入参数 -P" + INJECTED_STORE_FILE, project.file(storeFile),
+                storePassword, keyAlias, keyPassword);
+    }
+
+    private static @NotNull Result fromDsl(@NotNull String source, @NotNull ApkSigningConfig signing) {
+        String name = source + ".signingConfig(" + signing.getName() + ")";
+        return build(name, signing.getStoreFile(), signing.getStorePassword(),
+                signing.getKeyAlias(), signing.getKeyPassword());
+    }
+
+    private static @NotNull Result build(@NotNull String source,
+                                         @Nullable File storeFile,
+                                         @Nullable String storePassword,
+                                         @Nullable String keyAlias,
+                                         @Nullable String keyPassword) {
+        List<String> missing = new ArrayList<>();
+        if (storeFile == null) missing.add("storeFile");
+        if (storePassword == null) missing.add("storePassword");
+        if (keyAlias == null) missing.add("keyAlias");
+        if (keyPassword == null) missing.add("keyPassword");
+        if (!missing.isEmpty()) {
+            return Result.error("签名配置不完整：" + source + " 缺少 " + String.join("、", missing));
+        }
+        return Result.of(new KeyStore(storeFile, storePassword, keyAlias, keyPassword));
     }
 }
