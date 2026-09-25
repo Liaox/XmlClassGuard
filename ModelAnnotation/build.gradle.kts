@@ -1,16 +1,18 @@
 plugins {
     id("java")
-    id("kotlin")
     id("maven-publish")
 }
 
+// AGP 8 / 9 宿主均要求 JDK 17 起；本插件以 JDK 17 字节码发布
 java {
-    sourceCompatibility = JavaVersion.VERSION_11
-    targetCompatibility = JavaVersion.VERSION_11
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(17))
+    }
 }
-kotlin {
-    jvmToolchain(11)
-}
+
+// 编译基线：AGP 8.0（Instrumentation API 自此稳定）；运行时兼容 AGP 8.x / 9.x
+val agpVersion = "8.0.2"
+
 val sourcesJar by tasks.registering(Jar::class) {
     from(sourceSets["main"].allJava)
     archiveClassifier.set("sources")
@@ -27,13 +29,11 @@ repositories {
 }
 
 dependencies {
-    implementation("com.android.tools.build:gradle:8.0.2")
-    implementation("org.ow2.asm:asm:9.5")
-    implementation("org.ow2.asm:asm-util:9.5")
-    implementation("org.ow2.asm:asm-commons:9.5")
-    implementation("com.google.code.gson:gson:2.10.1")
-    implementation(gradleApi())
-    implementation(localGroovy())
+    // gradleApi / AGP / ASM 全部 compileOnly：运行时由宿主工程（Gradle + 宿主 AGP）提供，
+    // 避免插件把旧版 AGP 带上宿主 buildscript classpath
+    compileOnly(gradleApi())
+    compileOnly("com.android.tools.build:gradle-api:$agpVersion")
+    compileOnly("org.ow2.asm:asm:9.5")
 
 }
 
@@ -42,7 +42,7 @@ publishing {
         maven {
             isAllowInsecureProtocol = true
 //            url = uri("../localmaven")
-            url = uri("http://3.0.199.193:7777/repository/maven-releases/")
+            url = uri("http://52.74.70.123:7777/repository/maven-releases/")
 //            allowInsecureProtocol = true
             if (url.toString().startsWith("http")) {
                 credentials {
@@ -55,7 +55,7 @@ publishing {
     publications {
         create<MavenPublication>("mavenJava") {
             groupId = "com.hz.model.annotation"
-            version = "1.0.4"
+            version = "1.0.5"
             artifactId = "plugin"
             from(components["java"])
         }
