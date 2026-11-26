@@ -12,7 +12,8 @@ import com.xml.guard.utils.findPackage
 import com.xml.guard.utils.findXmlDirs
 import com.xml.guard.utils.getDirPath
 import com.xml.guard.utils.javaDirs
-import com.xml.guard.utils.manifestFile
+import com.xml.guard.utils.manifestFiles
+import com.xml.guard.utils.XmlClassSync
 import com.xml.guard.utils.removeSuffix
 import com.xml.guard.utils.replaceWords
 import com.xml.guard.utils.whiteList
@@ -59,7 +60,13 @@ open class XmlClassGuardWithMappingTask @Inject constructor(
         if (classMapping.isNotEmpty()) {
             androidProjects.forEach { replaceJavaText(it, classMapping) }
         }
-        //4、混淆映射写出到文件
+        //4、所有类改名完成后，统一同步各模块 xml 中残留的旧类名，并校验引用的类都存在
+        XmlClassSync(
+            androidProjects, variantName,
+            mapping.classMapping + classMapping,
+            mapping.dirMapping.keys.toSet(),
+        ).syncAndVerify()
+        //5、混淆映射写出到文件
         mapping.writeMappingToFile(mappingFile)
     }
 
@@ -68,13 +75,13 @@ open class XmlClassGuardWithMappingTask @Inject constructor(
         val packageName = project.findPackage()
         //过滤res目录下的layout、navigation、xml目录
         val xmlDirs = project.findXmlDirs(variantName, "layout", "navigation", "xml")
-        xmlDirs.add(project.manifestFile())
+        xmlDirs.addAll(project.manifestFiles(variantName))
         project.files(xmlDirs).asFileTree.forEach { xmlFile ->
-            guardXml(project, xmlFile, packageName)
+            guardXml(xmlFile, packageName)
         }
     }
 
-    private fun guardXml(project: Project, xmlFile: File, packageName: String) {
+    private fun guardXml(xmlFile: File, packageName: String) {
         var xmlText = xmlFile.readText()
         val classInfoList = mutableListOf<ClassInfo>()
         val parentName = xmlFile.parentFile.name
@@ -102,19 +109,20 @@ open class XmlClassGuardWithMappingTask @Inject constructor(
             val dirPath = classPath.getDirPath()
             //白名单包含此路径
             if (whiteList.contains(dirPath)){
-                println("[whiteList] dirPath: $dirPath")
+//                println("[whiteList] dirPath: $dirPath")
                 continue
             }
             //本地不存在这个文件
+            // 从 app 工程开始找（覆盖全部依赖模块），library 的 xml 也可能引用 app 模块里的类
             if (project.findLocationProject(dirPath, variantName) == null) continue
             //已经混淆了这个类
             if (mapping.isObfuscated(classPath)) continue//todo jecky释义 包含了这个类
             //如果没有，就开始混淆
 //            println("没有被混淆的类：$classPath")
 //            if (!mapping.isInMapping(classPath))continue//todo 作用：混淆指定的包路径下的类
-            println("classPath : $classPath")
+//            println("classPath : $classPath")
             if (whiteList.contains(classPath)){
-                println("[whiteList] path: $classPath")
+//                println("[whiteList] path: $classPath")
                 continue
             }
             //如果在mapping配置的包内就可以进行混淆
@@ -144,7 +152,7 @@ open class XmlClassGuardWithMappingTask @Inject constructor(
         project.files(javaDirs).asFileTree.forEach { javaFile ->
             var replaceText = javaFile.readText()
             mapping.forEach {
-                println("replaceJavaText key:"+it.key+" , value:"+it.value)
+//                println("replaceJavaText key:"+it.key+" , value:"+it.value)
                 replaceText = replaceText(javaFile, replaceText, it.key, it.value)
             }
             javaFile.writeText(replaceText)
@@ -165,9 +173,9 @@ open class XmlClassGuardWithMappingTask @Inject constructor(
 
         val obfuscatePackage = obfuscatePath.substring(0, obfuscateIndex)
         val obfuscateName = obfuscatePath.substring(obfuscateIndex + 1)
-        println("replaceJavaText package:$rawPackage , $obfuscatePackage")
-        println("replaceJavaText rawPath:$rawPath , $obfuscatePath")
-        println("replaceJavaText rawName:$rawName , $obfuscateName")
+//        println("replaceJavaText package:$rawPackage , $obfuscatePackage")
+//        println("replaceJavaText rawPath:$rawPath , $obfuscatePath")
+//        println("replaceJavaText rawName:$rawName , $obfuscateName")
         var replaceText = rawText
         when {
             rawFile.absolutePath.removeSuffix()

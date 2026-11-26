@@ -12,7 +12,8 @@ import com.xml.guard.utils.findPackage
 import com.xml.guard.utils.findXmlDirs
 import com.xml.guard.utils.getDirPath
 import com.xml.guard.utils.javaDirs
-import com.xml.guard.utils.manifestFile
+import com.xml.guard.utils.manifestFiles
+import com.xml.guard.utils.XmlClassSync
 import com.xml.guard.utils.removeSuffix
 import com.xml.guard.utils.replaceWords
 import org.gradle.api.DefaultTask
@@ -60,7 +61,13 @@ open class XmlClassGuardTask @Inject constructor(
         if (classMapping.isNotEmpty()) {
             androidProjects.forEach { replaceJavaText(it, classMapping) }
         }
-        //4、混淆映射写出到文件
+        //4、所有类改名完成后，统一同步各模块 xml 中残留的旧类名，并校验引用的类都存在
+        XmlClassSync(
+            androidProjects, variantName,
+            mapping.classMapping + classMapping,
+            mapping.dirMapping.keys.toSet(),
+        ).syncAndVerify()
+        //5、混淆映射写出到文件
         mapping.writeMappingToFile(mappingFile)
     }
 
@@ -69,13 +76,13 @@ open class XmlClassGuardTask @Inject constructor(
         val packageName = project.findPackage()
         //过滤res目录下的layout、navigation、xml目录
         val xmlDirs = project.findXmlDirs(variantName, "layout", "navigation", "xml")
-        xmlDirs.add(project.manifestFile())
+        xmlDirs.addAll(project.manifestFiles(variantName))
         project.files(xmlDirs).asFileTree.forEach { xmlFile ->
-            guardXml(project, xmlFile, packageName)
+            guardXml(xmlFile, packageName)
         }
     }
 
-    private fun guardXml(project: Project, xmlFile: File, packageName: String) {
+    private fun guardXml(xmlFile: File, packageName: String) {
         var xmlText = xmlFile.readText()
         val classInfoList = mutableListOf<ClassInfo>()
         val parentName = xmlFile.parentFile.name
@@ -102,16 +109,17 @@ open class XmlClassGuardTask @Inject constructor(
             val dirPath = classPath.getDirPath()
             //白名单包含此路径
             if (whiteList.contains(dirPath)){
-                println("[whiteList] dirPath: $dirPath")
+//                println("[whiteList] dirPath: $dirPath")
                 continue
             }
             //本地不存在这个文件
+            // 从 app 工程开始找（覆盖全部依赖模块），library 的 xml 也可能引用 app 模块里的类
             if (project.findLocationProject(dirPath, variantName) == null) continue
             //已经混淆了这个类
             if (mapping.isObfuscated(classPath)) continue
-            println("classPath: $classPath , ${dirPath},  ${whiteList.contains(classPath)}")
+//            println("classPath: $classPath , ${dirPath},  ${whiteList.contains(classPath)}")
             if (whiteList.contains(classPath)){
-                println("[whiteList] path: $classPath")
+//                println("[whiteList] path: $classPath")
                 continue
             }
             val obfuscatePath = mapping.obfuscatePath(classPath)
@@ -136,7 +144,7 @@ open class XmlClassGuardTask @Inject constructor(
 
     private fun replaceJavaText(project: Project, mapping: Map<String, String>) {
         val javaDirs = project.javaDirs(variantName)
-        println("replaceJavaText javaDirs: $javaDirs")
+//        println("replaceJavaText javaDirs: $javaDirs")
         //遍历所有Java\Kt文件，替换混淆后的类的引用，import及new对象的地方
         project.files(javaDirs).asFileTree.forEach { javaFile ->
             var replaceText = javaFile.readText()

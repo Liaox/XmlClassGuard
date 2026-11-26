@@ -7,6 +7,7 @@ import com.xml.guard.model.ClassInfo
 import groovy.util.Node
 import groovy.util.NodeList
 import groovy.xml.XmlParser
+import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.artifacts.ProjectDependency
 import java.io.File
@@ -22,7 +23,8 @@ import java.io.File
  *    sourceSets 目录改为读取公开 DSL [CommonExtension.getSourceSets] 的
  *    [AndroidSourceDirectorySet.getDirectories]（AGP 8.6+），可读到 DSL 中自定义的 srcDirs；
  *    AGP < 8.6 无该接口，回退约定路径 src/<sourceSet>/{java,kotlin,aidl,res}。
- *    manifest 在公开 DSL 中无读取接口，固定为 src/main/AndroidManifest.xml。
+ *    manifest 在公开 DSL 中只有写接口，反射 DefaultAndroidSourceFile.getSrcFile() 读取，
+ *    读不到时回退 src/main/AndroidManifest.xml、模块根目录 AndroidManifest.xml，都没有则构建失败。
  * 2. namespace 读取改为 [CommonExtension.getNamespace]，为空时回退解析 manifest 的 package 属性。
  * 3. Gradle 9 移除了 ProjectDependency.getDependencyProject()，改用
  *    getPath() + Project.findProject() 定位依赖工程（Gradle 8/9 通用）。
@@ -71,8 +73,42 @@ fun Project.findXmlDirs(variantName: String, vararg dirName: String): ArrayList<
 fun Project.resDirs(variantName: String): List<File> =
     sourceDirs(variantName, listOf("res")) { listOf(it.res) }
 
-//返回manifest文件目录,有且仅有一个
-fun Project.manifestFile(): File = file("src/main/AndroidManifest.xml")
+/**
+ * 返回 main sourceSet 的 manifest 文件，有且仅有一个。
+ *
+ * 模块可能通过 `sourceSets.main.manifest.srcFile 'AndroidManifest.xml'` 自定义路径
+ * （如 NIM uikit），不能写死 src/main/AndroidManifest.xml，否则该 manifest 会被静默跳过、
+ * 里面的四大组件类名得不到同步，运行时 ClassNotFoundException。
+ * 找不到时直接失败，不再静默跳过。
+ */
+fun Project.manifestFile(): File =
+    sourceSetManifest("main")
+        ?: listOf(file("src/main/AndroidManifest.xml"), file("AndroidManifest.xml"))
+            .firstOrNull { it.isFile }
+        ?: throw GradleException(
+            "XmlClassGuard: 找不到模块 $path 的 AndroidManifest.xml" +
+                    "（已尝试 sourceSets.main.manifest.srcFile、src/main/AndroidManifest.xml、AndroidManifest.xml）"
+        )
+
+//返回与 variant 相关的全部已存在的 manifest 文件（main 必有，另含 debug、flavor 等 sourceSet 的）
+fun Project.manifestFiles(variantName: String): List<File> {
+    val main = manifestFile()
+    val others = sourceSetNameSet(variantName).filter { it != "main" }.mapNotNull { name ->
+        sourceSetManifest(name) ?: file("src/$name/AndroidManifest.xml").takeIf { it.isFile }
+    }
+    return (listOf(main) + others).distinct()
+}
+
+/**
+ * 读取 DSL 中 sourceSet 的 manifest 路径：公开 DSL 的 [com.android.build.api.dsl.AndroidSourceFile]
+ * 只有 srcFile(Any) 写接口，实现类 DefaultAndroidSourceFile（AGP 8/9 均有）提供 getSrcFile()，反射读取。
+ */
+private fun Project.sourceSetManifest(sourceSetName: String): File? = runCatching read@{
+    val sourceSet = extensions.findByType(CommonExtension::class.java)
+        ?.sourceSets?.findByName(sourceSetName) ?: return@read null
+    val manifest = sourceSet.manifest
+    manifest.javaClass.getMethod("getSrcFile").invoke(manifest) as? File
+}.getOrNull()?.takeIf { it.isFile }
 
 /**
  * 返回与 variant 相关的各 sourceSet 下已存在的源码目录（去重）。

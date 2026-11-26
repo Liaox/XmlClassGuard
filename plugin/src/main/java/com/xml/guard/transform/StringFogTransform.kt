@@ -28,7 +28,7 @@ abstract class StringFogTransform : AsmClassVisitorFactory<InstrumentationParame
                 superName: String?,
                 interfaces: Array<out String>?
             ) {
-                println("visit version=$version access=$access name=$name signature=$signature superName=$superName interfaces=$interfaces")
+//                println("visit version=$version access=$access name=$name signature=$signature superName=$superName interfaces=$interfaces")
                 super.visit(version, access, name, signature, superName, interfaces)
             }
 
@@ -40,9 +40,9 @@ abstract class StringFogTransform : AsmClassVisitorFactory<InstrumentationParame
                 signature: String?,
                 value: Any?
             ): FieldVisitor? {
-                println("visitField access=$access name=$name descriptor=$descriptor signature=$signature value=$value")
+//                println("visitField access=$access name=$name descriptor=$descriptor signature=$signature value=$value")
                 val visitField = super.visitField(access, name, descriptor, signature, "haha")
-                println("visitField=$")
+//                println("visitField=$")
                 return visitField
             }
 
@@ -53,7 +53,7 @@ abstract class StringFogTransform : AsmClassVisitorFactory<InstrumentationParame
                 signature: String?,
                 exceptions: Array<out String>?
             ): MethodVisitor {
-                println("visitMethod access=$access name=$name descriptor=$descriptor signature=$signature exceptions=$exceptions")
+//                println("visitMethod access=$access name=$name descriptor=$descriptor signature=$signature exceptions=$exceptions")
                 val vm = super.visitMethod(access, name, descriptor, signature, exceptions)
 
 //                if (name == "test") {

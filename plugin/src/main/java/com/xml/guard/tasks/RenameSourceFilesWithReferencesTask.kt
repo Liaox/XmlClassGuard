@@ -39,7 +39,7 @@ open class RenameSourceFilesWithReferencesTask @Inject constructor(
             dirs.forEach { dir->
                 targetPackages.forEach { targetPackage->
                     val sourceDir = File("${dir.path}/${targetPackage.replace(".", "/")}")
-                    println(sourceDir)
+//                    println(sourceDir)
                     if (sourceDir.isDirectory){
                         processSourceDirectory(dir.path,sourceDir, mappingHandler)
                     }
@@ -47,7 +47,7 @@ open class RenameSourceFilesWithReferencesTask @Inject constructor(
             }
         }
         androidProjects.forEach {
-            println(it.projectDir)
+//            println(it.projectDir)
             // 更新引用
             updateReferences(it.projectDir.path,mappingHandler)
         }
@@ -60,7 +60,7 @@ open class RenameSourceFilesWithReferencesTask @Inject constructor(
         classIdx = mappingHandler.getMapping().size.toLong()+offsetNameIdx
         dir.walkTopDown().forEach { file ->
             if (file.name.endsWith(".java") || file.name.endsWith(".kt")) {
-                println(file.name)
+//                println(file.name)
                 handleSourceFile(path,file, mappingHandler)
             }
         }
@@ -79,7 +79,7 @@ open class RenameSourceFilesWithReferencesTask @Inject constructor(
             val newClassName: String
             val newFileName: String
             if (mappingHandler.isRenamed(fullyQualifiedClassName)){
-                println("$fullyQualifiedClassName is renamed!")
+//                println("$fullyQualifiedClassName is renamed!")
                 return
             }
             if (mappingHandler.containsClass(fullyQualifiedClassName)) {

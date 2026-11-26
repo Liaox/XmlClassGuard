@@ -89,17 +89,17 @@ open class ImageChangeMd5Task @Inject constructor(
 
     private fun guardImage(project: Project, xmlFile: File, packageName: String) {
         val parentName = xmlFile.parentFile.name
-        println("parentName: $parentName")
-        println("file name: ${xmlFile.name}")
+//        println("parentName: $parentName")
+//        println("file name: ${xmlFile.name}")
         if (isImageFile(xmlFile)){
             //如果在白名单，
             if (whiteList.contains(xmlFile.name)){
-                println("[image whiteList] path: ${xmlFile.name}")
+//                println("[image whiteList] path: ${xmlFile.name}")
                 return
             }
             //已编辑过，不处理
             if (isImageEdited(xmlFile)){
-                println("[image is edit] name: ${xmlFile.name}")
+//                println("[image is edit] name: ${xmlFile.name}")
                 return
             }
             val byte = ByteArray(count)
